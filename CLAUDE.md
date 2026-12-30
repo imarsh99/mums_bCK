@@ -8,7 +8,7 @@ It is its own app. It has nothing to do with the Dune Hub or the family paper, a
 
 - Code: GitHub `imarsh99/mums_bCK`. Production is the `main` branch.
 - Database and logins: Supabase project `mums_bCK`, ref `ntlusgzhcxzvvpyvrzul`, Sydney, in the Dune Capital organisation.
-- Website: Netlify project `mums-back` (id `6f6a3355-c4c5-4818-af0e-afe54a0b1d37`), team `imarsh99`. It is not linked to GitHub: a deploy is made by building `main` and sending `dist/` (see Deploying).
+- Website: Netlify project `mums-back` (id `6f6a3355-c4c5-4818-af0e-afe54a0b1d37`), team `imarsh99`. It is not linked to GitHub, so pushing does not deploy (see Deploying).
 - Her research pages and first seed: `private/`, never committed. If `private/` is not on the machine, the library's pages are still in the database, in `public.library_articles`.
 
 ## Non-negotiables
@@ -37,12 +37,16 @@ It is its own app. It has nothing to do with the Dune Hub or the family paper, a
 - `npm ci`, `npm test`, `npm run typecheck`
 - `npm run build` the hosted build, with its leak check
 - `npm run build:preview` the preview build, which also shows the hosted screens against an invented stand-in at `?stage=ready`, `signin`, `notlinked`, `cannot`, `unsent` and `refused`
+- `VITE_LIVE=1 VITE_SUPABASE_URL=... VITE_SUPABASE_KEY=... npx vitest run tests/live-api.test.ts` sends every request the app can make to the real database as a visitor, and passes only if each is understood and refused. Run it after any change to `src/hosted/supabase.ts`, `src/hosted/rows.ts` or a migration.
 
 ## Deploying
 
-1. On `main`, with everything committed: `npm ci && npm test && npm run build`.
-2. Send `dist/` to the Netlify project with the Netlify connector's deploy operation.
-3. Open https://mums-back.netlify.app and confirm the sign-in page draws and the response carries the `Content-Security-Policy` header from `public/_headers`.
+Netlify builds the site itself from the files it is sent. The Netlify connector's deploy command sends every file in the folder it is run from, ignored files included. **Never run it in the working folder: it would send `private/` to Netlify.**
+
+1. On `main`, with everything committed and pushed: `npm ci && npm test && npm run build`.
+2. Lay out the committed files, and nothing else, in an empty folder: `git archive main | tar -x -C <empty folder>`. Check it holds no `private`, `preview-data` or `dist`.
+3. Ask the Netlify connector for its deploy command (operation `deploy-site`, with the project's id) and run that command from inside the clean folder.
+4. Check the live site: `curl -I https://mums-back.netlify.app` carries the `Content-Security-Policy` header from `public/_headers`, the script and style files it names have the same MD5 as the ones in the local `dist/assets`, and `/data/seed.json` answers 404.
 
 ## Adding research
 

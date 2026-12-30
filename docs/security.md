@@ -66,7 +66,9 @@ Every file is sent with the headers in `public/_headers`. The page may load only
 - **Through the API as a visitor**, each of the eight tables answered 401.
 - **The migration files** are byte for byte what the database recorded: their MD5s match the ones in `supabase_migrations.schema_migrations`.
 - **The library** was loaded by `scripts/load-library.mjs`, and a fingerprint of the 26 pages in the tables matched the fingerprint of the pages on disk.
+- **Every request the app can make** was sent to the live database as a visitor by `tests/live-api.test.ts`: 18 requests across all eight tables. Each was understood (the tables and columns exist) and refused (401). A request for a column or a table that does not exist was confirmed to answer differently, so the check can tell.
 - **The hosted build under its own headers** was opened in a browser: the sign-in page drew, it asked for nothing outside its own address, it could reach the database, and it was refused anywhere else. The signed-in screens were walked under the same headers against the stand-in, and nothing was blocked.
+- **The live site** was checked after it was deployed: it sends the headers in section 5, its script and style files are byte for byte the ones that were checked here (their MD5s match), none of her medicine names or library words is in them, and the addresses of the data files, the headers file, the source and the private folder all answer 404. It was opened in a browser and drew the sign-in page.
 
 ## 7. What was not checked
 

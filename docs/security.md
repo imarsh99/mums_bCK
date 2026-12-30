@@ -1,6 +1,6 @@
 # Security
 
-What protects the family's record, and what was checked. Written on 30 December 2026.
+What protects the family's record, and what was checked. Written on 30 December 2026. Sections 6 and 7 were brought up to date on 31 December 2026, after the second deploy.
 
 ## 1. Where things are
 
@@ -44,7 +44,7 @@ With those settings, the only people who can end up with a confirmed login are t
 **Once the family is in, close enrolment.** Then nobody joins without a deliberate change, whatever the sign-in settings are later:
 
 ```sql
-update app_private.enrolment set open = false;
+update app_private.enrolment set open = false where id;
 ```
 
 To add someone after that, make their login in the dashboard and add them by hand:
@@ -68,12 +68,14 @@ Every file is sent with the headers in `public/_headers`. The page may load only
 - **The library** was loaded by `scripts/load-library.mjs`, and a fingerprint of the 26 pages in the tables matched the fingerprint of the pages on disk.
 - **Every request the app can make** was sent to the live database as a visitor by `tests/live-api.test.ts`: 18 requests across all eight tables. Each was understood (the tables and columns exist) and refused (401). A request for a column or a table that does not exist was confirmed to answer differently, so the check can tell.
 - **The hosted build under its own headers** was opened in a browser: the sign-in page drew, it asked for nothing outside its own address, it could reach the database, and it was refused anywhere else. The signed-in screens were walked under the same headers against the stand-in, and nothing was blocked.
-- **The live site** was checked after it was deployed: it sends the headers in section 5, its script and style files are byte for byte the ones that were checked here (their MD5s match), none of her medicine names or library words is in them, and the addresses of the data files, the headers file, the source and the private folder all answer 404. It was opened in a browser and drew the sign-in page.
+- **The whole path in a real browser.** `npm run walk` builds the hosted app against the stand-in, served over real HTTP, and takes it through in Chrome under the headers in section 5: the sign-in page, a wrong password, the right one, a dose and a pain score reaching the database with the login's pass on every request, staying signed in when the page is reopened, the library and the appointment read from the database, a lost connection (the entry waits and the app says so) and its return (the entry is sent), signing out (nothing of the record is left on the device), and a login that is not family (told so, and shown nothing). 29 checks, at phone width and at 320 wide with Larger text, with no page errors and nothing blocked. It was run on the source that is live.
+- **The live site** was checked after each of its two deploys on 30 December 2026: it sends the headers in section 5, its script and style files are byte for byte the ones that were checked here (their MD5s match), none of her medicine names or library words is in them, and the addresses of the data files, the headers file, the source and the private folder all answer 404. It was opened in a browser and drew the sign-in page, asked for nothing outside its own address, could reach the database, and was refused anywhere else. What is live is the build of commit `d2da560`. The commits after it on `main` added the walk and notes and changed no file the site serves: their build's script and style files have the same MD5s as the live ones.
 
 ## 7. What was not checked
 
 - **A real sign-in on the live project.** It needs a password, and passwords are set and typed only by the family. The nearest thing was done: `tests/hosted-supabase.test.tsx` runs the app through the real client library, with only the far end stood in for, and covers a wrong password, a right one, staying signed in, reading and writing every kind of entry, signing out, and what happens when the hourly pass cannot be renewed.
-- **The enrolment trigger as fired by Supabase's own sign-in service.** It is tested with a stand-in for that role, and on the live project as the owner. The first real login made in the dashboard is the first live proof.
+- **The enrolment trigger as fired by Supabase's own sign-in service.** It is tested with a stand-in for that role, and on the live project as the owner. The first real login made in the dashboard is the first live proof. If it misses, nothing is lost: the login is made all the same, the app tells its owner it is not linked, and the owner adds it by hand (section 4).
+- **Safari on a real iPhone or iPad.** Every screen was looked at in Chrome at phone and tablet widths. Her own phone is the first real one.
 
 ## 8. The hourly pass
 

@@ -9,3 +9,5 @@ public/data
 .env.*.local
 *.log
 shots
+# Made by the browser walk (npm run walk).
+.walk

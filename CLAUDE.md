@@ -1,6 +1,6 @@
 # CLAUDE.md, Mum's Back
 
-A private app for Ian's mum and her family: a log of pain medicines, a history with a summary for appointments, and a library of the family's research. Live at https://mums-back.netlify.app. Owner: Ian. Read `README.md` first, then `docs/security.md` and `docs/decisions.md`. This file is the standing rules for every session in this repo.
+A private app for Ian's mum and her family: a log of pain medicines, a history with a summary for appointments, and a library of the family's research. Live at https://mums-back.netlify.app. Owner: Ian. Read `README.md` first, then `docs/security.md`, `docs/decisions.md` and `docs/backlog.md`. This file is the standing rules for every session in this repo.
 
 It is its own app. It has nothing to do with the Dune Hub or the family paper, and must never be built into, linked to or styled after either.
 
@@ -38,12 +38,13 @@ It is its own app. It has nothing to do with the Dune Hub or the family paper, a
 - `npm run build` the hosted build, with its leak check
 - `npm run build:preview` the preview build, which also shows the hosted screens against an invented stand-in at `?stage=ready`, `signin`, `notlinked`, `cannot`, `unsent` and `refused`
 - `VITE_LIVE=1 VITE_SUPABASE_URL=... VITE_SUPABASE_KEY=... npx vitest run tests/live-api.test.ts` sends every request the app can make to the real database as a visitor, and passes only if each is understood and refused. Run it after any change to `src/hosted/supabase.ts`, `src/hosted/rows.ts` or a migration.
+- `npm run walk` the browser walk: builds the hosted app against a stand-in for the database on this machine and takes it through sign in, logging, a lost connection and sign out in a real browser, under the site's own security header. It touches neither the real database nor the live site. Run it after any change to `src/hosted`, `src/lib/sync.ts`, `src/lib/store.ts` or `public/_headers`, and before every deploy. Look at the pictures it leaves in `.walk/shots`.
 
 ## Deploying
 
 Netlify builds the site itself from the files it is sent. The Netlify connector's deploy command sends every file in the folder it is run from, ignored files included. **Never run it in the working folder: it would send `private/` to Netlify.**
 
-1. On `main`, with everything committed and pushed: `npm ci && npm test && npm run build`.
+1. On `main`, with everything committed and pushed: `npm ci && npm test && npm run walk && npm run build`.
 2. Lay out the committed files, and nothing else, in an empty folder: `git archive main | tar -x -C <empty folder>`. Check it holds no `private`, `preview-data` or `dist`.
 3. Ask the Netlify connector for its deploy command (operation `deploy-site`, with the project's id) and run that command from inside the clean folder.
 4. Check the live site: `curl -I https://mums-back.netlify.app` carries the `Content-Security-Policy` header from `public/_headers`, the script and style files it names have the same MD5 as the ones in the local `dist/assets`, and `/data/seed.json` answers 404.
@@ -54,4 +55,4 @@ Write or change pages in `private/library/` in the format at the top of `scripts
 
 ## Definition of done
 
-Tests pass, types check, the hosted build passes its leak check, every changed screen has been looked at on a phone width and at 320px with Larger text, and the docs say what changed.
+Tests pass, types check, the hosted build passes its leak check, the walk passes when anything it covers was touched, every changed screen has been looked at on a phone width and at 320px with Larger text, and the docs say what changed. What is found and not fixed goes in `docs/backlog.md`.

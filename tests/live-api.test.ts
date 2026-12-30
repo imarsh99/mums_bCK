@@ -50,9 +50,9 @@ describe.skipIf(!live)('the app\'s requests, sent to the real database as a visi
     }) as typeof fetch;
 
     try {
-      const service = new SupabaseService(url, key);
-      await service.backend.pull(null);
-      await service.backend.pull(Date.parse('2026-12-30T00:00:00Z'));
+      const app = new SupabaseService(url, key).unguarded();
+      await app.pull(null);
+      await app.pull(Date.parse('2026-12-30T00:00:00Z'));
       const changes: Change[] = [
         { table: 'medicines', id: 'probe-med', row: { id: 'probe-med', name: 'Probe', role: 'regular', shape: 'round', tone: 'euc', dose: '', archived: false, order: 9 } },
         { table: 'appointments', id: 'probe-appt', row: { id: 'probe-appt', title: 'Probe', when: '', note: '' } },
@@ -65,17 +65,16 @@ describe.skipIf(!live)('the app\'s requests, sent to the real database as a visi
         { table: 'events', id: 'probe-note', row: { id: 'probe-note', type: 'note', text: 'Probe.', at: '2026-12-30T00:00:00.000Z', by: 'a' } },
         { table: 'events', id: 'probe-removed', row: null },
       ];
-      await service.backend.push(changes);
-      await service.library();
+      await app.push(changes);
+      await app.library();
+      // The stand-in answer to "is this login a member" is a list, which the app reads as
+      // not a member, so the question about the household is asked here by hand.
+      await app.membership('00000000-0000-4000-8000-000000000000');
     } finally {
       globalThis.fetch = real;
     }
-
-    // Opening the record asks two more things, which need a login to reach from the app.
-    for (const path of [
-      '/rest/v1/members?select=display_name%2Crole&user_id=eq.00000000-0000-4000-8000-000000000000',
-      '/rest/v1/household?select=app_name%2Ctime_zone%2Cpeople%2Chelper',
-    ]) {
+    {
+      const path = '/rest/v1/household?select=app_name%2Ctime_zone%2Cpeople%2Chelper';
       const res = await real(`${url}${path}`, { headers: { apikey: key } });
       const body = (await res.json()) as { code?: unknown };
       seen.push({ method: 'GET', path, status: res.status, code: String(body.code ?? '') });

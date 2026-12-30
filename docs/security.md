@@ -72,10 +72,18 @@ Every file is sent with the headers in `public/_headers`. The page may load only
 
 ## 7. What was not checked
 
-- **A real sign-in.** It needs a password, and passwords are set and typed only by the family. The sign-in screen's handling of every outcome is tested against the stand-in.
+- **A real sign-in on the live project.** It needs a password, and passwords are set and typed only by the family. The nearest thing was done: `tests/hosted-supabase.test.tsx` runs the app through the real client library, with only the far end stood in for, and covers a wrong password, a right one, staying signed in, reading and writing every kind of entry, signing out, and what happens when the hourly pass cannot be renewed.
 - **The enrolment trigger as fired by Supabase's own sign-in service.** It is tested with a stand-in for that role, and on the live project as the owner. The first real login made in the dashboard is the first live proof.
 
-## 8. Loose ends
+## 8. The hourly pass
+
+A login lasts until someone signs out. The pass it carries to the database lasts an hour and is renewed over the internet by the client library. Three rules keep that from ever looking like a sign out, or from losing an entry:
+
+- A device that has signed in before opens what it kept at once, without waiting on the internet, and checks with the record behind the scenes.
+- A request is never sent without a pass. If the pass could not be renewed for want of a connection, the app treats that as being offline and tries again.
+- If the database refuses a pass, it is renewed once and the request is tried again. Only the sign-in service saying the login cannot be renewed ends the login on the device. When that happens the device's copy of the record is removed, and anything that was waiting to be sent is kept and goes when the person signs in again.
+
+## 9. Loose ends
 
 - `public.load_library` is the door the library is loaded through. Between loads it is a stub that nobody may call. It is opened only for one exact file at a time, by fingerprint. See `scripts/load-library.mjs`.
 - Supabase's advisor lists one note: `app_private.enrolment` has row level security on and no policies. That is intended. Nobody but the owner should read it.

@@ -35,7 +35,8 @@ React, Vite, TypeScript (strict) and Tailwind, with Supabase for the login and t
 - `src/hosted` everything about being hosted: `Hosted.tsx` (who is signed in, and opening the record), `screens.tsx` (sign in and the ways opening can fail), `service.ts` (what the app needs from wherever the record is kept), `supabase.ts` (the real thing), `rows.ts` (the wording of every database column), `fake.ts` (an in-memory stand-in for tests), `stage.tsx` (the stand-in on screen, for looking at signed-in pages without a login).
 - `supabase/migrations` the database, as it was applied. Each file is byte for byte what the database recorded.
 - `scripts/` `load-library.mjs` (puts research into the database), `check-dist.mjs` (the leak check on the hosted build), `build-data.mjs` and `preview-data-plugin.mjs` (the preview's data files).
-- `sample/` an invented seed and two invented library pages. `tests/` the tests. `docs/` the decision log and the security notes.
+- `sample/` an invented seed and two invented library pages. `docs/` the decision log and the security notes.
+- `tests/` the tests. Three of them stand in for the database at different depths: `db.test.ts` runs the migrations on a real Postgres in memory, `hosted-supabase.test.tsx` runs the app through the real client library against `support/supabase-stub.ts`, and `live-api.test.ts` (run by hand) sends the app's requests to the real database as a visitor.
 
 ### Two builds
 

@@ -83,6 +83,12 @@ export interface AppData {
   checks: Record<string, DailyCheck>;
   appointments: Appointment[];
   settings: Settings;
+  /**
+   * Only in the hosted app, and only once this copy has been read from the family's
+   * record: how far it has been brought up to date, as a time on the record's own clock.
+   * It is kept with the copy, so a copy that is lost is read again from the beginning.
+   */
+  sync?: { cursor: number | null };
 }
 
 export interface Source {

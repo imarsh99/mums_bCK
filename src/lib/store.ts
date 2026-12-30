@@ -147,12 +147,21 @@ export class Store {
     this.onChange?.(change);
   }
 
+  /** How far this copy has been brought up to date with the family's record. Null if it never has been read from it. */
+  syncCursor(): { cursor: number | null } | null {
+    return this.state.sync ?? null;
+  }
+
   /**
    * Takes in changes made on another device. Nothing here is told back to onChange:
    * these came from the family's record, so they do not need sending to it.
+   *
+   * When the changes are the answer to a read of the record, the cursor says how far that
+   * read went. It is saved in the same step as the changes, so the two cannot disagree.
    */
-  applyRemote(changes: readonly Change[]): void {
-    if (changes.length === 0) return;
+  applyRemote(changes: readonly Change[], cursor?: number | null): void {
+    const marked = cursor !== undefined && (this.state.sync === undefined || this.state.sync.cursor !== cursor);
+    if (changes.length === 0 && !marked) return;
     const medicines = new Map(this.state.medicines.map((m) => [m.id, m]));
     const appointments = new Map(this.state.appointments.map((a) => [a.id, a]));
     const events = new Map(this.state.events.map((e) => [e.id, e]));
@@ -182,6 +191,7 @@ export class Store {
       appointments: [...appointments.values()],
       events: [...events.values()],
       checks,
+      ...(cursor !== undefined ? { sync: { cursor } } : {}),
     });
   }
 

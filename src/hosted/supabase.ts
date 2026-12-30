@@ -104,10 +104,50 @@ export function whoIsSignedIn(answer: SessionAnswer | null, remembered: SessionU
   return answer.unreachable ? remembered : null;
 }
 
+/**
+ * Runs a request to the database with a login's pass, and never mistakes a pass that could
+ * not be renewed for a login that has ended.
+ *
+ * The pass lasts an hour and the sign-in library renews it over the internet. If a renewal
+ * has just failed for want of a connection, the library reports no session for a minute,
+ * and a request sent then would go out with no pass and be refused as a visitor. That is
+ * not a sign out. So before each request this asks the library for the session: with none
+ * and no way to reach the sign-in service, the answer is "offline", and the app tries again.
+ *
+ * If the database refuses a pass the library thought was good (a device with a wrong
+ * clock, say), the pass is renewed once and the app tries again. Only the sign-in service
+ * saying the login cannot be renewed means the login has ended.
+ */
+export async function withPass<T>(client: SupabaseClient, run: () => Promise<T>): Promise<T> {
+  const { data, error } = await client.auth.getSession();
+  if (!data.session) {
+    throw new BackendError(error !== null && isAuthRetryableFetchError(error) ? 'offline' : 'signed-out');
+  }
+  try {
+    return await run();
+  } catch (err) {
+    if (!(err instanceof BackendError) || err.kind !== 'signed-out') throw err;
+    const renewed = await client.auth.refreshSession();
+    if (renewed.error && !isAuthRetryableFetchError(renewed.error)) {
+      throw new BackendError('signed-out', renewed.error.message);
+    }
+    throw new BackendError('offline', 'The pass was refused and has been renewed. Try again.');
+  }
+}
+
 class SupabaseBackend implements Backend {
   constructor(private readonly client: SupabaseClient) {}
 
-  async pull(sinceMs: number | null): Promise<Pulled> {
+  pull(sinceMs: number | null): Promise<Pulled> {
+    return withPass(this.client, () => this.read(sinceMs));
+  }
+
+  push(changes: readonly Change[]): Promise<Refusal[]> {
+    return withPass(this.client, () => this.send(changes));
+  }
+
+  /** The reading itself, with no check for a pass. The app uses pull. */
+  async read(sinceMs: number | null): Promise<Pulled> {
     const since = sinceMs === null ? null : new Date(sinceMs).toISOString();
     const changes: Change[] = [];
     let newest: number | null = null;
@@ -134,7 +174,8 @@ class SupabaseBackend implements Backend {
     return { changes, newest };
   }
 
-  async push(changes: readonly Change[]): Promise<Refusal[]> {
+  /** The saving itself, with no check for a pass. The app uses push. */
+  async send(changes: readonly Change[]): Promise<Refusal[]> {
     const refusals: Refusal[] = [];
     for (const table of TABLE_ORDER) {
       const mine = changes.filter((c) => c.table === table);
@@ -200,6 +241,7 @@ class SupabaseBackend implements Backend {
 export class SupabaseService implements Service {
   private readonly client: SupabaseClient;
   private readonly storage: Storage | null;
+  private readonly requests: SupabaseBackend;
   readonly backend: Backend;
 
   constructor(url: string, key: string, storage: Storage | null = null) {
@@ -207,7 +249,27 @@ export class SupabaseService implements Service {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
     this.storage = storage;
-    this.backend = new SupabaseBackend(this.client);
+    this.requests = new SupabaseBackend(this.client);
+    this.backend = this.requests;
+  }
+
+  /**
+   * Every request the app can make, sent with no check for a pass first. Only for
+   * tests/live-api.test.ts, which sends them to the real database as a visitor to prove
+   * that each names real tables and columns and is refused.
+   */
+  unguarded(): {
+    pull: (sinceMs: number | null) => Promise<Pulled>;
+    push: (changes: readonly Change[]) => Promise<Refusal[]>;
+    library: () => Promise<Library>;
+    membership: (userId: string) => Promise<Opened>;
+  } {
+    return {
+      pull: (sinceMs) => this.requests.read(sinceMs),
+      push: (changes) => this.requests.send(changes),
+      library: () => this.readLibrary(),
+      membership: (userId) => this.readMembership({ id: userId, email: '' }),
+    };
   }
 
   /** The login this device last saw. Only an id and an email: never a password or a pass. */
@@ -233,19 +295,30 @@ export class SupabaseService implements Service {
     }
   }
 
+  /** Asks the sign-in library who is signed in, for as long as it takes to say. */
+  private async ask(): Promise<SessionAnswer> {
+    const { data, error } = await this.client.auth.getSession();
+    const answer: SessionAnswer = {
+      user: toUser(data.session?.user),
+      unreachable: error !== null && isAuthRetryableFetchError(error),
+    };
+    if (!answer.unreachable) this.remember(answer.user);
+    return answer;
+  }
+
+  /**
+   * Who is signed in, said at once where it can be. A device that has signed in before
+   * answers from what it remembers, so the app can open what the device kept without
+   * waiting on the internet. Whether that login still holds is settled by open(), which
+   * the app asks straight afterwards.
+   */
   async currentUser(): Promise<SessionUser | null> {
-    const asked = this.client.auth.getSession().then(
-      ({ data, error }): SessionAnswer => ({
-        user: toUser(data.session?.user),
-        unreachable: error !== null && isAuthRetryableFetchError(error),
-      }),
-    );
+    const remembered = this.remembered();
+    if (remembered) return remembered;
     const tooSlow = new Promise<null>((resolve) => {
       window.setTimeout(() => resolve(null), SESSION_WAIT_MS);
     });
-    const answer = await Promise.race([asked, tooSlow]);
-    if (answer !== null && !answer.unreachable) this.remember(answer.user);
-    return whoIsSignedIn(answer, this.remembered());
+    return whoIsSignedIn(await Promise.race([this.ask(), tooSlow]), null);
   }
 
   onUserChange(listener: (user: SessionUser | null) => void): () => void {
@@ -286,8 +359,14 @@ export class SupabaseService implements Service {
   }
 
   async open(): Promise<Opened> {
-    const user = await this.currentUser();
+    const answer = await this.ask();
+    if (answer.unreachable) throw new BackendError('offline');
+    const user = answer.user;
     if (!user) throw new BackendError('signed-out');
+    return withPass(this.client, () => this.readMembership(user));
+  }
+
+  private async readMembership(user: SessionUser): Promise<Opened> {
     const member = await this.client.from('members').select('display_name, role').eq('user_id', user.id).maybeSingle();
     if (member.error) throw failure(member.error, member.status);
     const found: unknown = member.data;
@@ -305,7 +384,11 @@ export class SupabaseService implements Service {
     };
   }
 
-  async library(): Promise<Library> {
+  library(): Promise<Library> {
+    return withPass(this.client, () => this.readLibrary());
+  }
+
+  private async readLibrary(): Promise<Library> {
     const groups = await this.client.from('library_groups').select('title, sort_order').order('sort_order');
     if (groups.error) throw failure(groups.error, groups.status);
     const pages = await this.client

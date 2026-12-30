@@ -82,10 +82,14 @@ interface Waiting {
   refused?: string;
 }
 
+/**
+ * What the engine keeps on the device: the changes waiting to be sent. How far the
+ * device's copy has been read is kept by the store, with the copy itself, so losing one
+ * without the other cannot leave a copy that looks complete and is not.
+ */
 interface Saved {
   version: 1;
   waiting: Waiting[];
-  cursor: number | null;
   lastSynced: number | null;
 }
 
@@ -115,7 +119,6 @@ export class Sync {
   private readonly timers: boolean;
 
   private readonly waiting = new Map<string, Waiting>();
-  private cursor: number | null = null;
   private lastSynced: number | null = null;
   private trouble: Trouble | null = null;
   private busy = false;
@@ -184,7 +187,6 @@ export class Sync {
   /** Forgets what this engine kept on the device. For signing out. */
   forget(): void {
     this.waiting.clear();
-    this.cursor = null;
     this.lastSynced = null;
     try {
       this.storage?.removeItem(this.storageKey);
@@ -224,6 +226,8 @@ export class Sync {
     this.busy = true;
     this.publish();
     try {
+      // When the device itself says it has no network, there is no point in asking.
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new BackendError('offline');
       const batch = [...this.waiting.values()]
         .filter((w) => w.refused === undefined)
         .sort(
@@ -245,11 +249,15 @@ export class Sync {
         this.save();
       }
 
-      const since = this.cursor === null ? null : Math.max(0, this.cursor - PULL_OVERLAP_MS);
+      const before = this.store.syncCursor()?.cursor ?? null;
+      const since = before === null ? null : Math.max(0, before - PULL_OVERLAP_MS);
       const pulled = await this.backend.pull(since);
+      const cursor = pulled.newest === null ? before : Math.max(before ?? 0, pulled.newest);
       // Whatever is still waiting here is newer than what the record just sent.
-      this.store.applyRemote(pulled.changes.filter((c) => !this.waiting.has(keyOf(c))));
-      if (pulled.newest !== null) this.cursor = Math.max(this.cursor ?? 0, pulled.newest);
+      this.store.applyRemote(
+        pulled.changes.filter((c) => !this.waiting.has(keyOf(c))),
+        cursor,
+      );
       this.lastSynced = this.now();
       this.trouble = null;
       this.failures = 0;
@@ -302,7 +310,7 @@ export class Sync {
       lastSynced: this.lastSynced,
       trouble: this.trouble,
       busy: this.busy,
-      opened: this.lastSynced !== null,
+      opened: this.store.syncCursor() !== null,
     };
   }
 
@@ -322,8 +330,7 @@ export class Sync {
         this.waiting.set(keyOf(w.change), w);
         this.seq = Math.max(this.seq, w.seq);
       }
-      this.cursor = saved.cursor;
-      this.lastSynced = saved.lastSynced;
+      this.lastSynced = saved.lastSynced ?? null;
       // What was waiting when the app was last closed belongs on screen as well.
       this.store.applyRemote([...this.waiting.values()].map((w) => w.change));
     } catch {
@@ -336,7 +343,6 @@ export class Sync {
     const saved: Saved = {
       version: 1,
       waiting: [...this.waiting.values()],
-      cursor: this.cursor,
       lastSynced: this.lastSynced,
     };
     try {

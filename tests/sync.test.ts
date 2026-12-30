@@ -387,6 +387,48 @@ describe('keeping a device in step with the record', () => {
     expect(phone.storage.getItem('sync')).toContain('pain');
     phone.sync.forget();
     expect(phone.storage.getItem('sync')).toBeNull();
-    expect(phone.sync.getState()).toMatchObject({ pending: 0, opened: false });
+    expect(phone.sync.getState()).toMatchObject({ pending: 0, lastSynced: null });
+  });
+
+  it('reads the whole record again if the device loses its copy but not its waiting changes', async () => {
+    const phone = device();
+    await phone.sync.syncNow();
+    record.online = false;
+    const pain = phone.store.addEvent({ type: 'pain', score: 4 });
+    await phone.sync.syncNow();
+    // Much later, on the record's clock, something else changes.
+    record.clock += 60 * 60_000;
+    record.online = true;
+    record.put({ table: 'events', id: 'other', row: { id: 'other', type: 'pain', score: 1, at: '2026-12-30T01:00:00.000Z', by: 'b' } });
+
+    // The copy of the record is lost. The list of waiting changes is not.
+    phone.storage.removeItem('record');
+    const again = device({ storage: phone.storage });
+    expect(again.sync.getState()).toMatchObject({ opened: false, pending: 1 });
+    expect(again.store.getState().medicines).toEqual([]);
+
+    await again.sync.syncNow();
+    expect(again.store.getState().medicines.map((m) => m.name)).toEqual(['Slow One', 'Quick One']);
+    expect(again.store.getState().events.map((e) => e.id).sort()).toEqual(['other', pain.id].sort());
+    expect(record.get('events', pain.id)?.row).toEqual(pain);
+    expect(again.sync.getState()).toMatchObject({ opened: true, pending: 0 });
+  });
+
+  it('keeps how far it has read with the copy itself, and reads only what is new after a restart', async () => {
+    const asked: (number | null)[] = [];
+    const real = record.backendFor(() => 'mum');
+    const watching: Backend = {
+      push: (changes) => real.push(changes),
+      pull: (since) => {
+        asked.push(since);
+        return real.pull(since);
+      },
+    };
+    const phone = device({ backend: watching });
+    await phone.sync.syncNow();
+    const reopened = device({ storage: phone.storage, backend: watching });
+    expect(reopened.sync.getState().opened).toBe(true);
+    await reopened.sync.syncNow();
+    expect(asked).toEqual([null, record.clock - PULL_OVERLAP_MS]);
   });
 });

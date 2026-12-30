@@ -1,0 +1,10 @@
+node_modules
+dist
+# Mum's own details, her research and her records never go in the repo.
+private
+# Made by scripts/build-data.mjs from private/ (or from sample/ when private/ is absent).
+public/data
+.env.local
+.env.*.local
+*.log
+shots

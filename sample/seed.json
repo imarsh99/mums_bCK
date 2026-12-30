@@ -1,0 +1,13 @@
+{
+  "appName": "Back Diary",
+  "timeZone": "Australia/Perth",
+  "people": [
+    { "id": "a", "label": "Alex" },
+    { "id": "b", "label": "Sam" }
+  ],
+  "medicines": [
+    { "id": "med-slow", "name": "Slow Release Sample", "role": "regular", "shape": "oblong", "tone": "euc", "dose": "", "archived": false, "order": 1 },
+    { "id": "med-quick", "name": "Quick Relief Sample", "role": "breakthrough", "shape": "round", "tone": "plum", "dose": "", "archived": false, "order": 2 }
+  ],
+  "appointments": [{ "id": "appt-sample", "title": "Sample Clinic", "when": "A date to come", "note": "" }]
+}

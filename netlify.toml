@@ -1,18 +1,10 @@
-# Netlify build settings, for when the app is hosted.
-# The build needs the real data in private/, which is not in the repo, so until the
-# library and seed are read from the database this builds with the invented samples.
+# The hosted app: https://mums-back.netlify.app
+# The build carries no data. Everything of hers is read from the database after sign-in.
+# The headers every file is sent with are in public/_headers, so they apply however a
+# deploy is made.
 [build]
   command = "npm ci && npm run build"
   publish = "dist"
 
 [build.environment]
   NODE_VERSION = "22"
-
-[[headers]]
-  for = "/*"
-  [headers.values]
-    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
-    X-Content-Type-Options = "nosniff"
-    X-Frame-Options = "DENY"
-    Referrer-Policy = "strict-origin-when-cross-origin"
-    X-Robots-Tag = "noindex, nofollow"

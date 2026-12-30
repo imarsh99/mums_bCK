@@ -1,8 +1,8 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { useApp } from '../app-context';
+import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { useApp, type HostedInfo } from '../app-context';
 import { Choice, SHAPE_LABEL, Sheet, Tablet, TONE } from '../components/ui';
 import { copyText } from '../lib/clipboard';
-import { zoneLabel } from '../lib/time';
+import { formatTime, zoneLabel } from '../lib/time';
 import type { MedRole, MedShape, MedTone } from '../lib/types';
 
 interface MedDraft {
@@ -20,7 +20,7 @@ const SHAPES: MedShape[] = ['round', 'oblong', 'capsule', 'diamond'];
 const TONES: MedTone[] = ['euc', 'plum', 'harbour'];
 
 export function About(): ReactNode {
-  const { data, store, seed, preview, notify } = useApp();
+  const { data, store, seed, preview, hosted, notify } = useApp();
   const [medDraft, setMedDraft] = useState<MedDraft | null>(null);
   const [addingAppointment, setAddingAppointment] = useState(false);
   const [erasing, setErasing] = useState(false);
@@ -120,8 +120,7 @@ export function About(): ReactNode {
           Records
         </h2>
         <p className="mt-3">
-          Scans, letters and test results will be kept here once the app has its own secure login. Nothing is stored
-          here yet.
+          Scans, letters and test results will be kept here in a later version. Nothing is stored here yet.
         </p>
       </section>
 
@@ -162,12 +161,19 @@ export function About(): ReactNode {
         </div>
       </section>
 
+      {hosted && <LoginSection hosted={hosted} />}
+
       <section className="sec" aria-labelledby="about-entries">
         <h2 id="about-entries" className="sec-title">
           Your Entries
         </h2>
+        {hosted && (
+          <p className="hint mt-1">
+            Entries are kept in the family's record, so everyone who signs in sees the same ones.
+          </p>
+        )}
         <div className="mt-4 flex flex-wrap gap-3">
-          {store.hasSample() ? (
+          {hosted ? null : store.hasSample() ? (
             <button
               type="button"
               className="btn btn-line"
@@ -194,6 +200,7 @@ export function About(): ReactNode {
             Copy Everything As Text
           </button>
         </div>
+        {!hosted && (
         <div className="mt-5 border-t border-line pt-4">
           {erasing ? (
             <>
@@ -221,6 +228,7 @@ export function About(): ReactNode {
             </button>
           )}
         </div>
+        )}
       </section>
 
       <footer className="mt-10 border-t border-line pt-4">
@@ -232,6 +240,68 @@ export function About(): ReactNode {
       {medDraft && <MedicineSheet draft={medDraft} onClose={() => setMedDraft(null)} />}
       {addingAppointment && <AppointmentSheet onClose={() => setAddingAppointment(false)} />}
     </>
+  );
+}
+
+function changesWords(n: number): string {
+  return n === 1 ? '1 change' : `${n} changes`;
+}
+
+function LoginSection({ hosted }: { hosted: HostedInfo }): ReactNode {
+  const { tz } = useApp();
+  const state = useSyncExternalStore(hosted.sync.subscribe, hosted.sync.getState);
+  const [leaving, setLeaving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const waiting = state.pending + state.refused;
+
+  let status: string;
+  if (waiting > 0) {
+    status = `${changesWords(waiting)} made here ${waiting === 1 ? 'is' : 'are'} not in the family's record yet.`;
+  } else if (state.trouble !== null) {
+    status = "This device cannot reach the family's record just now.";
+  } else {
+    status = "Everything here is saved to the family's record.";
+    if (state.lastSynced !== null) status += ` Last checked at ${formatTime(state.lastSynced, tz)}.`;
+  }
+
+  const leave = async (): Promise<void> => {
+    setBusy(true);
+    await hosted.signOut();
+  };
+
+  return (
+    <section className="sec" aria-labelledby="about-login">
+      <h2 id="about-login" className="sec-title">
+        This Login
+      </h2>
+      <p className="mt-3">
+        Signed in as <span className="font-semibold [overflow-wrap:anywhere]">{hosted.email}</span>.
+      </p>
+      <p className="hint mt-1">{status}</p>
+      <div className="mt-4">
+        {leaving ? (
+          <>
+            <p className="font-semibold">
+              {waiting > 0
+                ? `Sign out now? ${changesWords(waiting)} made here ${waiting === 1 ? 'has' : 'have'} not reached the family's record and would be lost.`
+                : 'Sign out on this device? You will need the email and password to open it again.'}
+            </p>
+            <div className="mt-3 flex gap-3">
+              <button type="button" className="btn btn-danger flex-1" disabled={busy} onClick={() => void leave()}>
+                Yes, Sign Out
+              </button>
+              <button type="button" className="btn btn-line flex-1" disabled={busy} onClick={() => setLeaving(false)}>
+                Stay Signed In
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="btn btn-line" onClick={() => setLeaving(true)}>
+            Sign Out
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 

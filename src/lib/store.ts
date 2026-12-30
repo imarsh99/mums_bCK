@@ -1,7 +1,9 @@
-// Where the app keeps its entries. This first store saves on the device.
-// The hosted app will swap in one that saves to the family's own database
-// behind a login, with the same methods, so no screen has to change.
+// Where the app keeps its entries while it is open, and on the device between visits.
+// In the preview that is all there is. In the hosted app the same store is kept in step
+// with the family's database by the sync engine: the store tells it what changed here
+// (onChange) and takes in what changed elsewhere (applyRemote). No screen knows the difference.
 
+import type { Change } from './changes';
 import { makeSample } from './sample';
 import { resolveZone } from './time';
 import type { AppData, Appointment, DailyCheck, LogEvent, Medicine, Settings } from './types';
@@ -28,6 +30,12 @@ export type NewEvent = Without<LogEvent, 'id' | 'at' | 'by' | 'sample'> & { at?:
 
 export interface StoreOptions {
   storage?: Storage | null;
+  /** Where on the device this store saves. The hosted app keeps one for each login. */
+  storageKey?: string;
+  /** Told of every change made here, so it can be sent to the family's record. */
+  onChange?: (change: Change) => void;
+  /** This device's own settings, used when the device holds nothing yet. */
+  settings?: Partial<Settings>;
   /** State handed back by the host after a reload, used when the device holds nothing. */
   saved?: unknown;
   /** Start with the invented sample week when nothing has been saved yet. */
@@ -59,12 +67,18 @@ export class Store {
   readonly seed: Seed;
   private state: AppData;
   private readonly storage: Storage | null;
+  private readonly storageKey: string;
+  private readonly onChange: ((change: Change) => void) | null;
+  private readonly startSettings: Partial<Settings>;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
 
   constructor(seed: Seed, opts: StoreOptions = {}) {
     this.seed = seed;
     this.storage = opts.storage ?? null;
+    this.storageKey = opts.storageKey ?? STORAGE_KEY;
+    this.onChange = opts.onChange ?? null;
+    this.startSettings = opts.settings ?? {};
     this.now = opts.now ?? (() => Date.now());
     const saved = this.read() ?? (isAppData(opts.saved) ? opts.saved : null);
     if (saved) {
@@ -100,6 +114,7 @@ export class Store {
         person: this.seed.people[0]?.id ?? 'me',
         textSize: 'standard',
         timeZone: this.seed.timeZone,
+        ...this.startSettings,
       },
     };
   }
@@ -107,7 +122,7 @@ export class Store {
   private read(): AppData | null {
     if (!this.storage) return null;
     try {
-      const raw = this.storage.getItem(STORAGE_KEY);
+      const raw = this.storage.getItem(this.storageKey);
       if (!raw) return null;
       const parsed: unknown = JSON.parse(raw);
       return isAppData(parsed) ? parsed : null;
@@ -120,12 +135,54 @@ export class Store {
     this.state = next;
     if (this.storage) {
       try {
-        this.storage.setItem(STORAGE_KEY, JSON.stringify(next));
+        this.storage.setItem(this.storageKey, JSON.stringify(next));
       } catch {
         // The device would not save. The entry still shows for as long as the page stays open.
       }
     }
     for (const listener of this.listeners) listener();
+  }
+
+  private tell(change: Change): void {
+    this.onChange?.(change);
+  }
+
+  /**
+   * Takes in changes made on another device. Nothing here is told back to onChange:
+   * these came from the family's record, so they do not need sending to it.
+   */
+  applyRemote(changes: readonly Change[]): void {
+    if (changes.length === 0) return;
+    const medicines = new Map(this.state.medicines.map((m) => [m.id, m]));
+    const appointments = new Map(this.state.appointments.map((a) => [a.id, a]));
+    const events = new Map(this.state.events.map((e) => [e.id, e]));
+    const checks = { ...this.state.checks };
+    for (const change of changes) {
+      switch (change.table) {
+        case 'medicines':
+          medicines.set(change.id, change.row);
+          break;
+        case 'appointments':
+          if (change.row) appointments.set(change.id, change.row);
+          else appointments.delete(change.id);
+          break;
+        case 'checks':
+          if (change.row && Object.keys(change.row).length > 0) checks[change.id] = change.row;
+          else delete checks[change.id];
+          break;
+        case 'events':
+          if (change.row) events.set(change.id, change.row);
+          else events.delete(change.id);
+          break;
+      }
+    }
+    this.commit({
+      ...this.state,
+      medicines: [...medicines.values()],
+      appointments: [...appointments.values()],
+      events: [...events.values()],
+      checks,
+    });
   }
 
   private withSample(base: AppData): AppData {
@@ -151,6 +208,7 @@ export class Store {
       by: e.by ?? this.state.settings.person,
     } as LogEvent;
     this.commit({ ...this.state, events: [...this.state.events, event] });
+    this.tell({ table: 'events', id: event.id, row: event });
     return event;
   }
 
@@ -158,14 +216,21 @@ export class Store {
   restoreEvent(event: LogEvent): void {
     if (this.state.events.some((e) => e.id === event.id)) return;
     this.commit({ ...this.state, events: [...this.state.events, event] });
+    this.tell({ table: 'events', id: event.id, row: event });
   }
 
   removeEvent(id: string): void {
+    if (!this.state.events.some((e) => e.id === id)) return;
     this.commit({ ...this.state, events: this.state.events.filter((e) => e.id !== id) });
+    this.tell({ table: 'events', id, row: null });
   }
 
   setEventTime(id: string, at: string): void {
-    this.commit({ ...this.state, events: this.state.events.map((e) => (e.id === id ? { ...e, at } : e)) });
+    const found = this.state.events.find((e) => e.id === id);
+    if (!found) return;
+    const changed: LogEvent = { ...found, at };
+    this.commit({ ...this.state, events: this.state.events.map((e) => (e.id === id ? changed : e)) });
+    this.tell({ table: 'events', id, row: changed });
   }
 
   /** Sets answers on a day's check. An answer given as undefined is cleared. */
@@ -179,6 +244,7 @@ export class Store {
     if (Object.keys(cleaned).length === 0) delete checks[day];
     else checks[day] = cleaned as DailyCheck;
     this.commit({ ...this.state, checks });
+    this.tell({ table: 'checks', id: day, row: checks[day] ?? null });
   }
 
   saveMedicine(med: Omit<Medicine, 'id' | 'order'> & { id?: string }): Medicine {
@@ -186,28 +252,37 @@ export class Store {
     if (existing) {
       const updated: Medicine = { ...existing, ...med, id: existing.id, order: existing.order };
       this.commit({ ...this.state, medicines: this.state.medicines.map((m) => (m.id === existing.id ? updated : m)) });
+      this.tell({ table: 'medicines', id: updated.id, row: updated });
       return updated;
     }
     const order = this.state.medicines.reduce((max, m) => Math.max(max, m.order), 0) + 1;
     const created: Medicine = { ...med, id: uid(), order };
     this.commit({ ...this.state, medicines: [...this.state.medicines, created] });
+    this.tell({ table: 'medicines', id: created.id, row: created });
     return created;
   }
 
   saveAppointment(a: Omit<Appointment, 'id'> & { id?: string }): void {
     const id = a.id;
     if (id && this.state.appointments.some((x) => x.id === id)) {
+      const changed: Appointment = { ...a, id };
       this.commit({
         ...this.state,
-        appointments: this.state.appointments.map((x) => (x.id === id ? { ...a, id } : x)),
+        appointments: this.state.appointments.map((x) => (x.id === id ? changed : x)),
       });
+      this.tell({ table: 'appointments', id, row: changed });
       return;
     }
-    this.commit({ ...this.state, appointments: [...this.state.appointments, { ...a, id: uid() }] });
+    // An id handed in with no match is an appointment being put back after a removal.
+    const created: Appointment = { ...a, id: id ?? uid() };
+    this.commit({ ...this.state, appointments: [...this.state.appointments, created] });
+    this.tell({ table: 'appointments', id: created.id, row: created });
   }
 
   removeAppointment(id: string): void {
+    if (!this.state.appointments.some((a) => a.id === id)) return;
     this.commit({ ...this.state, appointments: this.state.appointments.filter((a) => a.id !== id) });
+    this.tell({ table: 'appointments', id, row: null });
   }
 
   setSettings(patch: Partial<Settings>): void {

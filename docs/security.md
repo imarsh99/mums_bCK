@@ -1,0 +1,80 @@
+# Security
+
+What protects the family's record, and what was checked. Written on 30 December 2026.
+
+## 1. Where things are
+
+| What | Where | Who can reach it |
+|---|---|---|
+| The app's code | This repo, and the files at https://mums-back.netlify.app | Anyone. It holds nothing of hers. |
+| Her medicines, entries, appointments and the research library | The Supabase project `mums_bCK` (ref `ntlusgzhcxzvvpyvrzul`), in Sydney | A signed-in member of the family, and the project's owner. |
+| The library's source pages and the first seed | `private/` on the build machine, never committed | Whoever has that machine. |
+| A copy of the record, for opening quickly and working offline | The browser's storage on each device that has signed in | Whoever holds the device. Signing out removes it. |
+
+The website is an empty shell until someone signs in. `scripts/check-dist.mjs` runs after every hosted build and fails it if the files hold a data file or any of her medicine names or library pages.
+
+## 2. The two keys in the repo
+
+`.env.production` holds the project's address and its publishable key. Both are public by design: every browser that opens the app is sent them, and on their own they open nothing. What a login may read is decided by the database, in section 3.
+
+No secret key is in the repo, in the hosting service, or anywhere in the app. Nothing in the app needs one.
+
+## 3. Who can read and write
+
+Every table in `public` has row level security on. The rule is the same everywhere: a row is read or written only by a login that is in `public.members`.
+
+- **Someone who is not signed in** is refused every table outright. The table privileges are revoked from the `anon` role, so this does not rest on a policy.
+- **A signed-in login that is not a member** sees no rows in any table and cannot write one.
+- **A member** can read everything, and can add and change medicines, entries, daily checks and appointments. A member cannot delete anything, and cannot write to `members`, `household` or the library. A removed entry is marked as removed, never deleted, so every device learns of it and an undo can bring it back.
+- **The library and the household's settings** are written only by the project's owner.
+
+The server stamps every row with its own time and the login that changed it. A device cannot set either.
+
+## 4. How a login becomes a member
+
+Logins are made by the project's owner in the Supabase dashboard, which confirms the email as it makes them. Whoever makes a login sets its password. The app and its builder never see or set a password.
+
+While enrolment is open, a login whose email is confirmed joins the family automatically, up to a limit of four members. A login whose email is not confirmed does not join. This rests on two of the project's sign-in settings, both read from the project on 30 December 2026:
+
+- an email has to be confirmed before a login counts (`mailer_autoconfirm` is false), and
+- email is the only way to sign in (no phone, no anonymous sign-in, no outside providers).
+
+With those settings, the only people who can end up with a confirmed login are the ones the owner makes in the dashboard. A stranger who signs themselves up is left unconfirmed, is not a member, and sees nothing.
+
+**Once the family is in, close enrolment.** Then nobody joins without a deliberate change, whatever the sign-in settings are later:
+
+```sql
+update app_private.enrolment set open = false;
+```
+
+To add someone after that, make their login in the dashboard and add them by hand:
+
+```sql
+insert into public.members (user_id) select id from auth.users where email = 'their@address';
+```
+
+To take someone out, delete their row from `public.members`. They lose the record at once, on every device, and the app tells them their login is not linked.
+
+## 5. The website
+
+Every file is sent with the headers in `public/_headers`. The page may load only its own files and may talk only to the family's database. It cannot be put in a frame, it asks search engines not to list it, and it sends no referrer when a library source is opened. The typeface is served with the app, so opening it reports nothing to a font service.
+
+## 6. What was checked, and how
+
+- **The database's rules** are tested in `tests/db.test.ts`, which applies the migration files to a real Postgres held in memory and tries each thing above as a visitor, a stranger, a member and the sign-in service.
+- **The same rules on the live project** were tried on 30 December 2026, straight after the migration, by one statement that made two throwaway logins, ran 48 checks as a visitor, a stranger and a member, and then failed on purpose so that none of it was kept. 47 answers matched the list in section 3. The 48th, acting as Supabase's own sign-in service, could not be run there (section 7).
+- **Through the API as a visitor**, each of the eight tables answered 401.
+- **The migration files** are byte for byte what the database recorded: their MD5s match the ones in `supabase_migrations.schema_migrations`.
+- **The library** was loaded by `scripts/load-library.mjs`, and a fingerprint of the 26 pages in the tables matched the fingerprint of the pages on disk.
+- **The hosted build under its own headers** was opened in a browser: the sign-in page drew, it asked for nothing outside its own address, it could reach the database, and it was refused anywhere else. The signed-in screens were walked under the same headers against the stand-in, and nothing was blocked.
+
+## 7. What was not checked
+
+- **A real sign-in.** It needs a password, and passwords are set and typed only by the family. The sign-in screen's handling of every outcome is tested against the stand-in.
+- **The enrolment trigger as fired by Supabase's own sign-in service.** It is tested with a stand-in for that role, and on the live project as the owner. The first real login made in the dashboard is the first live proof.
+
+## 8. Loose ends
+
+- `public.load_library` is the door the library is loaded through. Between loads it is a stub that nobody may call. It is opened only for one exact file at a time, by fingerprint. See `scripts/load-library.mjs`.
+- Supabase's advisor lists one note: `app_private.enrolment` has row level security on and no policies. That is intended. Nobody but the owner should read it.
+- There is no way yet to reset a forgotten password from the app, because the project sends no email of its own. The owner sets a new one in the dashboard.

@@ -2,6 +2,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { Store, type Seed } from './lib/store';
+// The typeface is served with the app, so no page view is reported to a font service.
+import '@fontsource-variable/source-sans-3/wght.css';
 import './styles.css';
 
 // Where the page is shown inside Claude, the host can hand back what was on screen before a reload.
@@ -41,6 +43,24 @@ async function start(saved: unknown): Promise<void> {
   const mount = document.getElementById('root');
   if (!mount) return;
   const root = createRoot(mount);
+
+  if (!preview) {
+    // The hosted app: a login, then the family's record.
+    const { startHosted } = await import('./hosted/start');
+    startHosted(root, deviceStorage());
+    return;
+  }
+
+  const stage = new URLSearchParams(window.location.search).get('stage');
+  if (stage) {
+    const { STAGES, startStage } = await import('./hosted/stage');
+    const name = STAGES.find((s) => s === stage);
+    if (name) {
+      startStage(root, name);
+      return;
+    }
+  }
+
   try {
     const seed = await loadSeed();
     const store = new Store(seed, { storage: deviceStorage(), saved, autoSample: preview });

@@ -1,26 +1,44 @@
-// The research library: read once from the data file beside the app, then kept in memory.
+// The research library, kept in memory once read.
+// The preview reads it from the data file beside the app. The hosted app reads it from
+// the family's database after sign-in, and is given its source by setLibrarySource.
 
 import { useCallback, useEffect, useState } from 'react';
 import type { Article, Library } from './types';
 
+type LibrarySource = () => Promise<Library>;
+
+async function fromFile(): Promise<Library> {
+  const res = await fetch('./data/library.json');
+  if (!res.ok) throw new Error(`The library did not load (${res.status}).`);
+  return (await res.json()) as Library;
+}
+
+let source: LibrarySource = fromFile;
+/** How long a copy in memory is used before the source is asked again. Null means for good. */
+let freshForMs: number | null = null;
 let loading: Promise<Library> | null = null;
+let loadedAt = 0;
 
 export function loadLibrary(): Promise<Library> {
+  if (loading && freshForMs !== null && Date.now() - loadedAt > freshForMs) loading = null;
   if (!loading) {
-    loading = fetch('./data/library.json')
-      .then((res) => {
-        if (!res.ok) throw new Error(`The library did not load (${res.status}).`);
-        return res.json() as Promise<Library>;
-      })
-      .catch((err: unknown) => {
-        loading = null;
-        throw err;
-      });
+    loadedAt = Date.now();
+    loading = source().catch((err: unknown) => {
+      loading = null;
+      throw err;
+    });
   }
   return loading;
 }
 
-/** For tests: forget what was loaded. */
+/** Says where the library is read from. Handing in null goes back to the data file. */
+export function setLibrarySource(next: LibrarySource | null, opts: { freshForMs?: number } = {}): void {
+  source = next ?? fromFile;
+  freshForMs = next ? (opts.freshForMs ?? null) : null;
+  loading = null;
+}
+
+/** Forgets what was loaded, so the next reader asks the source again. */
 export function forgetLibrary(): void {
   loading = null;
 }

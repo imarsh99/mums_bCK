@@ -1,9 +1,13 @@
-// Makes the two data files the app reads at start up:
-//   public/data/seed.json     whose app it is: people, medicines, appointments, home time zone
-//   public/data/library.json  the research library
+// Makes the two data files the preview build reads at start up:
+//   preview-data/seed.json     whose app it is: people, medicines, appointments, home time zone
+//   preview-data/library.json  the research library
 //
 // The real ones are built from private/, which is never committed. Where private/ is absent
 // (a fresh checkout, a test run) the invented ones in sample/ are used instead.
+//
+// Only the preview build carries these files (vite.config.ts copies them in). The hosted
+// build carries no data at all: it reads everything from the family's database after
+// sign-in, and scripts/check-dist.mjs fails the build if anything of hers is in it.
 //
 // A library page is a Markdown file:
 //
@@ -119,7 +123,7 @@ export function buildLibrary(dir) {
 
 function main() {
   const source = existsSync(join(root, 'private', 'seed.json')) ? 'private' : 'sample';
-  const out = join(root, 'public', 'data');
+  const out = join(root, 'preview-data');
   mkdirSync(out, { recursive: true });
 
   const seed = JSON.parse(readFileSync(join(root, source, 'seed.json'), 'utf8'));

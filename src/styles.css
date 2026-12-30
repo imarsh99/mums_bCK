@@ -8,7 +8,7 @@
   One typeface with a plain zero and a tailed lowercase l, never lighter than regular weight.
 */
 @theme {
-  --font-sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Source Sans 3 Variable", "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --color-paper: #f5f7f4;
   --color-surface: #ffffff;
   --color-ink: #17251f;

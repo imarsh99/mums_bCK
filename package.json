@@ -8,17 +8,20 @@
   },
   "scripts": {
     "data": "node scripts/build-data.mjs",
-    "dev": "node scripts/build-data.mjs && vite",
-    "build": "tsc --noEmit && node scripts/build-data.mjs && vite build",
+    "dev": "node scripts/build-data.mjs && vite --mode preview",
+    "build": "tsc --noEmit && vite build && node scripts/check-dist.mjs",
     "build:preview": "tsc --noEmit && node scripts/build-data.mjs && vite build --mode preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/source-sans-3": "^6.0.1",
+    "@supabase/supabase-js": "^2.121.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.33",

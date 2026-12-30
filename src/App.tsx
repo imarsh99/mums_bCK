@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { AppContext, type AppCtx } from './app-context';
+import { AppContext, type AppCtx, type HostedInfo } from './app-context';
+import { SyncNotice } from './components/SyncNotice';
 import { IconAbout, IconHistory, IconLibrary, IconToday } from './components/ui';
 import { activeMeds, whenNeededIds } from './lib/describe';
 import { tabOf, toHash, useRoute, type Route, type Tab } from './lib/route';
@@ -83,7 +84,15 @@ function BottomNav({ route }: { route: Route }): ReactNode {
   );
 }
 
-export function App({ store, preview }: { store: Store; preview: boolean }): ReactNode {
+export function App({
+  store,
+  preview,
+  hosted = null,
+}: {
+  store: Store;
+  preview: boolean;
+  hosted?: HostedInfo | null;
+}): ReactNode {
   const data = useSyncExternalStore(store.subscribe, store.getState);
   const [route, go] = useRoute();
   const now = useNow(store);
@@ -116,13 +125,14 @@ export function App({ store, preview }: { store: Store; preview: boolean }): Rea
   );
 
   const ctx = useMemo<AppCtx>(
-    () => ({ store, seed: store.seed, data, meds, tz, now, pairing, preview, notify, go, personLabel }),
-    [store, data, meds, tz, now, pairing, preview, notify, go, personLabel],
+    () => ({ store, seed: store.seed, data, meds, tz, now, pairing, preview, hosted, notify, go, personLabel }),
+    [store, data, meds, tz, now, pairing, preview, hosted, notify, go, personLabel],
   );
 
   return (
     <AppContext.Provider value={ctx}>
       <main className="mx-auto max-w-2xl px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-36">
+        {hosted && <SyncNotice hosted={hosted} />}
         <Screen route={route} />
       </main>
       <BottomNav route={route} />
